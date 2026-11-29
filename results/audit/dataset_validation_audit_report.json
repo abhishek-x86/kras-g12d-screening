@@ -1,0 +1,470 @@
+{
+  "runtime_seconds": 60.6,
+  "funnel_clarification": {
+    "total_generated_smiles": 1600,
+    "unique_sanitized_valid": 1573,
+    "independent_novel_tanimoto_lt_045_all_valid": 1573,
+    "cumulative_alerts_clean_and_novel": 936,
+    "docked_g12d_and_wt": 250,
+    "tier1_validated_leads": 43
+  },
+  "cationic_and_top_ddg_pose_audit": [
+    {
+      "Benchmark_Rank": 1,
+      "Canonical_SMILES": "O=C(Cc1ccc(-c2ccccc2)cc1)N1CCNCC1",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -9.2,
+      "WT_Vina_kcal": -9.0,
+      "Selectivity_ddG_kcal": 0.2,
+      "Asp12_Min_Dist_A": 3.9,
+      "Bound_Strain_kcal": 1.456,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 3.9,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 15,
+          "formal_charge": 0,
+          "dist_asp12_A": 4.91,
+          "angle_deg": 109.3
+        },
+        {
+          "atom_idx": 18,
+          "formal_charge": 1,
+          "dist_asp12_A": 3.9,
+          "angle_deg": 68.5
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 2,
+      "Canonical_SMILES": "CC1(C)N=C(N)NC(Nc2ccc(Oc3ccccc3)cc2)=N1",
+      "Formal_Charge_pH74": 2,
+      "G12D_Vina_kcal": -9.6,
+      "WT_Vina_kcal": -9.3,
+      "Selectivity_ddG_kcal": 0.3,
+      "Asp12_Min_Dist_A": 3.29,
+      "Bound_Strain_kcal": 8.562,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 3.29,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 3,
+          "formal_charge": 1,
+          "dist_asp12_A": 3.29,
+          "angle_deg": 27.7
+        },
+        {
+          "atom_idx": 5,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.91,
+          "angle_deg": 95.3
+        },
+        {
+          "atom_idx": 22,
+          "formal_charge": 1,
+          "dist_asp12_A": 5.39,
+          "angle_deg": 139.5
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 4,
+      "Canonical_SMILES": "NCc1ccnc2cc(C(=O)Nc3ccc(F)cc3F)cn12",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -9.4,
+      "WT_Vina_kcal": -9.2,
+      "Selectivity_ddG_kcal": 0.2,
+      "Asp12_Min_Dist_A": 3.74,
+      "Bound_Strain_kcal": 25.114,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 3.74,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 0,
+          "formal_charge": 1,
+          "dist_asp12_A": 3.74,
+          "angle_deg": 77.4
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 7,
+      "Canonical_SMILES": "O=c1[nH]c2cc(-n3cnc4ccccc43)ccc2n1CCN1CCOCC1",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -9.9,
+      "WT_Vina_kcal": -10.4,
+      "Selectivity_ddG_kcal": -0.5,
+      "Asp12_Min_Dist_A": 3.31,
+      "Bound_Strain_kcal": 34.266,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 3.31,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 21,
+          "formal_charge": 1,
+          "dist_asp12_A": 3.31,
+          "angle_deg": 7.6
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 12,
+      "Canonical_SMILES": "COc1ccc(CCN2CCN(c3cccccc3=O)CC2)cc1",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -8.7,
+      "WT_Vina_kcal": -8.7,
+      "Selectivity_ddG_kcal": 0.0,
+      "Asp12_Min_Dist_A": 3.11,
+      "Bound_Strain_kcal": 48.064,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 9.09,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 8,
+          "formal_charge": 1,
+          "dist_asp12_A": 9.09,
+          "angle_deg": 140.6
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 16,
+      "Canonical_SMILES": "COc1ccsc1-c1cccn(CC2CCNCC2)c1=O",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -8.6,
+      "WT_Vina_kcal": -8.4,
+      "Selectivity_ddG_kcal": 0.2,
+      "Asp12_Min_Dist_A": 3.85,
+      "Bound_Strain_kcal": 9.54,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 3.85,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 16,
+          "formal_charge": 1,
+          "dist_asp12_A": 3.85,
+          "angle_deg": 49.6
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 32,
+      "Canonical_SMILES": "CC(C)C(CO)NCc1nc(-c2ccccc2)ccc1F",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -7.9,
+      "WT_Vina_kcal": -7.7,
+      "Selectivity_ddG_kcal": 0.2,
+      "Asp12_Min_Dist_A": 3.61,
+      "Bound_Strain_kcal": 49.185,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 6.23,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 6,
+          "formal_charge": 1,
+          "dist_asp12_A": 6.23,
+          "angle_deg": 115.3
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 39,
+      "Canonical_SMILES": "CCc1c(C)[nH]c2oc(C(=O)N3CCN(CCOC)CC3)cc12",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -8.3,
+      "WT_Vina_kcal": -8.5,
+      "Selectivity_ddG_kcal": -0.2,
+      "Asp12_Min_Dist_A": 3.85,
+      "Bound_Strain_kcal": 50.852,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 5.69,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 14,
+          "formal_charge": 1,
+          "dist_asp12_A": 5.69,
+          "angle_deg": 104.3
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 57,
+      "Canonical_SMILES": "COC(=O)N1CCN(Cc2cn(C)nc2-c2ccc(F)cc2)CC1",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -7.4,
+      "WT_Vina_kcal": -7.2,
+      "Selectivity_ddG_kcal": 0.2,
+      "Asp12_Min_Dist_A": 3.74,
+      "Bound_Strain_kcal": 17.008,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 8.22,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 7,
+          "formal_charge": 1,
+          "dist_asp12_A": 8.22,
+          "angle_deg": 99.9
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 82,
+      "Canonical_SMILES": "COc1cc(NC(=O)CCN2CCCCC2)c(OC)cc1Br",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -7.3,
+      "WT_Vina_kcal": -7.7,
+      "Selectivity_ddG_kcal": -0.4,
+      "Asp12_Min_Dist_A": 3.42,
+      "Bound_Strain_kcal": 60.025,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 12.4,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 10,
+          "formal_charge": 1,
+          "dist_asp12_A": 12.4,
+          "angle_deg": 121.9
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 85,
+      "Canonical_SMILES": "NCc1nnc(C2CCCN2S(=O)(=O)c2ccccc2)o1",
+      "Formal_Charge_pH74": 1,
+      "G12D_Vina_kcal": -7.5,
+      "WT_Vina_kcal": -8.2,
+      "Selectivity_ddG_kcal": -0.7,
+      "Asp12_Min_Dist_A": 3.54,
+      "Bound_Strain_kcal": 12.796,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 5.84,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 0,
+          "formal_charge": 1,
+          "dist_asp12_A": 5.84,
+          "angle_deg": 158.9
+        },
+        {
+          "atom_idx": 3,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.54,
+          "angle_deg": 99.9
+        },
+        {
+          "atom_idx": 4,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.74,
+          "angle_deg": 109.2
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 111,
+      "Canonical_SMILES": "COCCN1CCN(Cc2ccc(Cl)cc2)CC1C",
+      "Formal_Charge_pH74": 2,
+      "G12D_Vina_kcal": -7.0,
+      "WT_Vina_kcal": -7.1,
+      "Selectivity_ddG_kcal": -0.1,
+      "Asp12_Min_Dist_A": 3.64,
+      "Bound_Strain_kcal": 35.328,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": 5.67,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 4,
+          "formal_charge": 1,
+          "dist_asp12_A": 5.67,
+          "angle_deg": 87.8
+        },
+        {
+          "atom_idx": 7,
+          "formal_charge": 1,
+          "dist_asp12_A": 8.6,
+          "angle_deg": 93.2
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 52,
+      "Canonical_SMILES": "Cc1cc(-c2c(C)noc2C)c2c(n1)N(C1CCC(O)C1)CC2",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -8.2,
+      "WT_Vina_kcal": -7.2,
+      "Selectivity_ddG_kcal": 1.0,
+      "Asp12_Min_Dist_A": 3.43,
+      "Bound_Strain_kcal": 6.829,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": []
+    },
+    {
+      "Benchmark_Rank": 200,
+      "Canonical_SMILES": "CC(C)c1ccccc1NC(=O)N1Cc2cc(Cl)ccc2-n2nncc2C1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -9.0,
+      "WT_Vina_kcal": -8.3,
+      "Selectivity_ddG_kcal": 0.7,
+      "Asp12_Min_Dist_A": 8.23,
+      "Bound_Strain_kcal": 47.008,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": []
+    },
+    {
+      "Benchmark_Rank": 8,
+      "Canonical_SMILES": "O=S(=O)(c1ccc2ccc3nsnc3c2c1)N1CCCCC1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -9.5,
+      "WT_Vina_kcal": -8.9,
+      "Selectivity_ddG_kcal": 0.6,
+      "Asp12_Min_Dist_A": 3.38,
+      "Bound_Strain_kcal": 5.301,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 10,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.38,
+          "angle_deg": 16.8
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 3,
+      "Canonical_SMILES": "O=C1N=C(Cc2cn(Cc3ccc(Cl)cc3Cl)nn2)C(=O)N1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -9.9,
+      "WT_Vina_kcal": -9.4,
+      "Selectivity_ddG_kcal": 0.5,
+      "Asp12_Min_Dist_A": 3.44,
+      "Bound_Strain_kcal": 5.528,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 2,
+          "formal_charge": 0,
+          "dist_asp12_A": 4.64,
+          "angle_deg": 111.5
+        },
+        {
+          "atom_idx": 21,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.94,
+          "angle_deg": 74.5
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 67,
+      "Canonical_SMILES": "CN(Cc1ccc(F)cc1)c1cncc(-c2cccnc2)n1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -9.0,
+      "WT_Vina_kcal": -8.5,
+      "Selectivity_ddG_kcal": 0.5,
+      "Asp12_Min_Dist_A": 3.27,
+      "Bound_Strain_kcal": 10.539,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 19,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.27,
+          "angle_deg": 25.9
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 93,
+      "Canonical_SMILES": "Cc1cc(C2CCCN2C(=O)c2c(C)[nH]c3ccccc23)on1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -8.9,
+      "WT_Vina_kcal": -8.4,
+      "Selectivity_ddG_kcal": 0.5,
+      "Asp12_Min_Dist_A": 3.6,
+      "Bound_Strain_kcal": 10.704,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": [
+        {
+          "atom_idx": 22,
+          "formal_charge": 0,
+          "dist_asp12_A": 3.6,
+          "angle_deg": 105.2
+        }
+      ]
+    },
+    {
+      "Benchmark_Rank": 131,
+      "Canonical_SMILES": "C=C1CC(COc2ccc(OC)cc2)Oc2ccccc21",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -9.3,
+      "WT_Vina_kcal": -8.8,
+      "Selectivity_ddG_kcal": 0.5,
+      "Asp12_Min_Dist_A": 5.74,
+      "Bound_Strain_kcal": 9.991,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": []
+    },
+    {
+      "Benchmark_Rank": 62,
+      "Canonical_SMILES": "Cc1ccc(NC(=O)N2CCc3ccc(F)cc32)c(C)c1",
+      "Formal_Charge_pH74": 0,
+      "G12D_Vina_kcal": -10.0,
+      "WT_Vina_kcal": -9.5,
+      "Selectivity_ddG_kcal": 0.5,
+      "Asp12_Min_Dist_A": 9.64,
+      "Bound_Strain_kcal": 13.647,
+      "Asp12_SaltBridge_OK": false,
+      "Closest_PosN_Dist_A": null,
+      "Nitrogen_Audit": []
+    }
+  ],
+  "positive_controls_7l8_and_mrtx1133": [
+    {
+      "control_name": "MRTX1133",
+      "smiles": "C[C@H]1CN(c2nc(OC[C@@]34CCCN3C[C@H](F)C4)nc3c2CCN(c2cccc4cccc(Cl)c24)C3)CCN1",
+      "g12d_vina_kcal": -9.0,
+      "wt_vina_kcal": -10.0,
+      "selectivity_ddg_kcal": -1.0,
+      "bound_strain_kcal": 15.339,
+      "passes_6kcal_strain_cutoff": false,
+      "asp12_salt_bridge_ok": false,
+      "closest_pos_n_dist_A": null,
+      "heavy_atom_rmsd_A": null
+    }
+  ],
+  "ala12_contact_artifact_check": [
+    {
+      "Benchmark_Rank": 52,
+      "Canonical_SMILES": "Cc1cc(-c2c(C)noc2C)c2c(n1)N(C1CCC(O)C1)CC2",
+      "G12D_Asp12_kcal": -8.2,
+      "WT_Gly12_kcal": -7.2,
+      "Mut_Ala12_kcal": -7.3,
+      "ddG_G12D_minus_WT": 1.0,
+      "ddG_G12D_minus_Ala12": 0.9
+    },
+    {
+      "Benchmark_Rank": 200,
+      "Canonical_SMILES": "CC(C)c1ccccc1NC(=O)N1Cc2cc(Cl)ccc2-n2nncc2C1",
+      "G12D_Asp12_kcal": -9.0,
+      "WT_Gly12_kcal": -8.3,
+      "Mut_Ala12_kcal": -8.4,
+      "ddG_G12D_minus_WT": 0.7,
+      "ddG_G12D_minus_Ala12": 0.6
+    },
+    {
+      "Benchmark_Rank": 8,
+      "Canonical_SMILES": "O=S(=O)(c1ccc2ccc3nsnc3c2c1)N1CCCCC1",
+      "G12D_Asp12_kcal": -9.5,
+      "WT_Gly12_kcal": -8.9,
+      "Mut_Ala12_kcal": -9.1,
+      "ddG_G12D_minus_WT": 0.6,
+      "ddG_G12D_minus_Ala12": 0.4
+    }
+  ]
+}
