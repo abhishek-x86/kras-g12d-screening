@@ -1,0 +1,47 @@
+target:
+  name: "kras_g12d"
+  deactivated_state_goal: "disrupt_effector_binding"
+  mutant_pdb: "receptors/7rt1.pdb"
+  mutant_receptor_pdbqt: "receptors/7RT1_fixed_receptor.pdbqt"
+  wildtype_pdb: "receptors/7RT1_wt_gly12.pdb"
+  wildtype_receptor_pdbqt: "receptors/7RT1_wt_gly12.pdbqt"
+  pockets:
+    - id: "switch_ii_asp12"
+      mode: "primary_covalent"
+      notes: "Run 1 baseline pocket (PDB: 7RT1)"
+    - id: "allosteric_alt_1"
+      mode: "open_exploration"
+      notes: "Beyond Asp12 Switch-II pocket"
+
+covalency:
+  required: true
+  max_reactive_alerts: 1
+  max_reactive_distance_a: 3.5
+  allowed_warheads:
+    acrylamide: "[#6]=[#6]C(=O)N"
+    chloroacetamide: "ClCC(=O)N"
+    vinyl_sulfone: "[#6]=[#6]S(=O)(=O)[#6]"
+    alpha_cyanoacrylamide: "[#6]=[#6](C#N)C(=O)N"
+    propiolamide: "C#CC(=O)N"
+    epoxide: "C1OC1"
+
+selectivity:
+  enforce_wt_margin: true
+  min_delta_kcal_mol: 1.5
+  reward_scale_kcal: 3.0
+
+thresholds:
+  max_binding_affinity: -8.5
+  min_qed: 0.50
+  require_valid_kekulization: true
+
+rl_loop:
+  generator: "reinvent4_synth_aware"
+  log_failures: true
+  feedback_log: "runs/run2_universal/rl_feedback.jsonl"
+  fast_benchmarks_in_loop: true
+  diversity_penalty: true
+  weights:
+    tier0: 0.40
+    selectivity: 0.40
+    covalent_geometry: 0.20
