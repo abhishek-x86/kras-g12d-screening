@@ -8,9 +8,13 @@ target:
   pockets:
     - id: "switch_ii_asp12"
       mode: "primary_covalent"
+      target_resname: "ASP"
+      target_resseq: "12"
       notes: "Run 1 baseline pocket (PDB: 7RT1)"
     - id: "allosteric_alt_1"
       mode: "open_exploration"
+      target_resname: null
+      target_resseq: null
       notes: "Beyond Asp12 Switch-II pocket"
 
 covalency:
@@ -25,10 +29,18 @@ covalency:
     propiolamide: "C#CC(=O)N"
     epoxide: "C1OC1"
 
+liability_extra_smarts:
+  rhodanine: "[#6]1(=O)[#6]S[#6](=S)N1"
+
 selectivity:
   enforce_wt_margin: true
   min_delta_kcal_mol: 1.5
   reward_scale_kcal: 3.0
+
+strain:
+  required: false
+  max_strain_kcal_mol: 5.0
+  zero_reward_kcal_mol: 15.0
 
 thresholds:
   max_binding_affinity: -8.5
@@ -42,6 +54,7 @@ rl_loop:
   fast_benchmarks_in_loop: true
   diversity_penalty: true
   weights:
-    tier0: 0.40
-    selectivity: 0.40
+    tier0: 0.20
+    selectivity: 0.50
     covalent_geometry: 0.20
+    strain: 0.10

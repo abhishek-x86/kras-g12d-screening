@@ -1,32 +1,60 @@
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
+import yaml
 from meeko import MoleculePreparation, PDBQTWriterLegacy
 from rdkit import Chem
 from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
-from vina import Vina
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.rl_scoring import CovalentGeometryConfig, UniversalRlScorer
+from src.rl_scoring import (
+    CovalentGeometryConfig,
+    RlRewardWeights,
+    StrainConfig,
+    UniversalRlScorer,
+)
 from src.selectivity import SelectivityConfig
 from src.tier0_filters import load_config_from_yaml
 
 CONFIG_PATH = REPO_ROOT / "configs/target_kras_g12d.yaml"
-MUTANT_RECEPTOR = str(REPO_ROOT / "receptors/7RT1_fixed_receptor.pdbqt")
-WT_RECEPTOR = str(REPO_ROOT / "receptors/7RT1_wt_gly12.pdbqt")
+RAW_CFG = yaml.safe_load(CONFIG_PATH.read_text())
+
+MUTANT_RECEPTOR = str(REPO_ROOT / RAW_CFG["target"]["mutant_receptor_pdbqt"])
+WT_RECEPTOR = str(REPO_ROOT / RAW_CFG["target"]["wildtype_receptor_pdbqt"])
+VINA_GPU_DIR = Path(os.environ.get("VINA_GPU_DIR", "/kaggle/working/Vina-GPU-2.1/AutoDock-Vina-GPU-2.1"))
+VINA_GPU_BIN = str(VINA_GPU_DIR / "AutoDock-Vina-GPU-2-1")
+
+ACTIVE_POCKET = RAW_CFG["target"]["pockets"][0]
+POCKET_ID = ACTIVE_POCKET["id"]
+TARGET_RESNAME = ACTIVE_POCKET.get("target_resname")
+TARGET_RESSEQ = str(ACTIVE_POCKET["target_resseq"]) if ACTIVE_POCKET.get("target_resseq") is not None else None
+
 CENTER = [-1.810, -1.541, -25.541]
 BOX_SIZE = [18.0, 18.0, 18.0]
-N_CPUS = max(2, os.cpu_count() or 4)
+
+WARHEAD_PATTERNS = {
+    name: Chem.MolFromSmarts(smarts)
+    for name, smarts in RAW_CFG.get("covalency", {}).get("allowed_warheads", {}).items()
+}
+EXTRA_LIABILITY_PATTERNS = {
+    name: Chem.MolFromSmarts(smarts)
+    for name, smarts in RAW_CFG.get("liability_extra_smarts", {}).items()
+}
 
 
-def _load_target_atoms(pdbqt_path: str, resname: str = "ASP", resseq: str = "12") -> list[np.ndarray]:
+def _load_target_atoms(pdbqt_path: str, resname: str | None, resseq: str | None) -> list[np.ndarray]:
+    if not resname or not resseq:
+        return []
     coords = []
     with open(pdbqt_path) as f:
         for line in f:
@@ -36,41 +64,79 @@ def _load_target_atoms(pdbqt_path: str, resname: str = "ASP", resseq: str = "12"
     return coords
 
 
-def _init_vina(receptor_path: str) -> Vina:
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    old_stdout, old_stderr = os.dup(1), os.dup(2)
+def _find_extra_liabilities(mol: Chem.Mol) -> list[str]:
+    return [name for name, pat in EXTRA_LIABILITY_PATTERNS.items() if pat is not None and mol.HasSubstructMatch(pat)]
+
+
+def _pose_to_rdkit_mol(pdbqt_pose: str) -> Chem.Mol | None:
     try:
-        os.dup2(devnull, 1)
-        os.dup2(devnull, 2)
-        v = Vina(sf_name="vina", cpu=N_CPUS, verbosity=0)
-        v.set_receptor(receptor_path)
-        v.compute_vina_maps(center=CENTER, box_size=BOX_SIZE)
-        return v
-    finally:
-        os.dup2(old_stdout, 1)
-        os.dup2(old_stderr, 2)
-        os.close(old_stdout)
-        os.close(old_stderr)
-        os.close(devnull)
+        from meeko import PDBQTMolecule, RDKitMolCreate
+        pdbqt_mol = PDBQTMolecule(pdbqt_pose, is_dlg=False, skip_typing=True)
+        mols = RDKitMolCreate.from_pdbqt_mol(pdbqt_mol)
+        if mols and mols[0] is not None:
+            return mols[0]
+    except Exception:
+        pass
+    return None
 
 
-def _min_polar_dist(pdbqt_pose: str, target_atoms: list[np.ndarray]) -> float | None:
+def _warhead_min_dist(mol: Chem.Mol, pdbqt_pose: str, target_atoms: list[np.ndarray]) -> float | None:
     if not target_atoms:
         return None
+    pose_mol = _pose_to_rdkit_mol(pdbqt_pose)
+    if pose_mol is None:
+        return None
+
+    pose_noh = Chem.RemoveHs(pose_mol)
+    conf = pose_noh.GetConformer()
+    warhead_idxs = set()
+    for pat in WARHEAD_PATTERNS.values():
+        if pat is not None:
+            for match in pose_noh.GetSubstructMatches(pat):
+                warhead_idxs.update(match)
+
+    idxs = list(warhead_idxs) if warhead_idxs else list(range(pose_noh.GetNumAtoms()))
     min_d = 99.0
-    for line in pdbqt_pose.splitlines():
-        if line.startswith(("ATOM", "HETATM")):
-            elem = line[76:78].strip() or line[12:16].strip()[0]
-            if elem in {"N", "O", "S", "C"}:
-                xyz = np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])])
-                for tgt_xyz in target_atoms:
-                    d = float(np.linalg.norm(xyz - tgt_xyz))
-                    if d < min_d:
-                        min_d = d
+    for i in idxs:
+        p = conf.GetAtomPosition(i)
+        xyz = np.array([p.x, p.y, p.z])
+        for tgt_xyz in target_atoms:
+            d = float(np.linalg.norm(xyz - tgt_xyz))
+            if d < min_d:
+                min_d = d
     return None if min_d == 99.0 else min_d
 
 
-def _prepare_ligand_pdbqt(smi: str) -> str | None:
+def _mmff_energy(mol_h: Chem.Mol) -> float | None:
+    props = AllChem.MMFFGetMoleculeProperties(mol_h)
+    if props is None:
+        return None
+    ff = AllChem.MMFFGetMoleculeForceField(mol_h, props)
+    return float(ff.CalcEnergy()) if ff is not None else None
+
+
+def _estimate_strain_kcal(mol_h_relaxed: Chem.Mol, e_relaxed: float | None, pdbqt_pose: str) -> float | None:
+    if e_relaxed is None:
+        return None
+    pose_mol = _pose_to_rdkit_mol(pdbqt_pose)
+    if pose_mol is None:
+        return None
+
+    mol_docked = Chem.AddHs(Chem.RemoveHs(pose_mol), addCoords=True)
+    heavy_idxs = [a.GetIdx() for a in mol_docked.GetAtoms() if a.GetAtomicNum() > 1]
+    props = AllChem.MMFFGetMoleculeProperties(mol_docked)
+    if props is None:
+        return None
+    ff = AllChem.MMFFGetMoleculeForceField(mol_docked, props)
+    if ff is None:
+        return None
+    for atom_idx in heavy_idxs:
+        ff.MMFFAddPositionConstraint(atom_idx, 0.0, 1000.0)
+    ff.Minimize(maxIts=50)
+    return max(0.0, float(ff.CalcEnergy()) - e_relaxed)
+
+
+def _prepare_ligand_pdbqt(smi: str) -> tuple[Chem.Mol, Chem.Mol, float | None, str] | None:
     mol = Chem.MolFromSmiles(smi)
     if not mol:
         return None
@@ -83,6 +149,8 @@ def _prepare_ligand_pdbqt(smi: str) -> str | None:
             return None
 
     AllChem.MMFFOptimizeMolecule(mol_h, maxIters=150)
+    e_relaxed = _mmff_energy(mol_h)
+
     conf = mol_h.GetConformer()
     centroid = AllChem.ComputeCentroid(conf)
     pocket = Point3D(*CENTER)
@@ -92,43 +160,75 @@ def _prepare_ligand_pdbqt(smi: str) -> str | None:
             idx,
             Point3D(p.x - centroid.x + pocket.x, p.y - centroid.y + pocket.y, p.z - centroid.z + pocket.z),
         )
-    prepper = MoleculePreparation()
-    return PDBQTWriterLegacy.write_string(prepper.prepare(mol_h)[0])[0]
+
+    prep = MoleculePreparation()
+    mol_setups = prep.prepare(mol_h)
+    pdbqt_str, is_ok, _ = PDBQTWriterLegacy.write_string(mol_setups[0])
+    if not is_ok:
+        return None
+    return mol, mol_h, e_relaxed, pdbqt_str
 
 
-def _dock_one(engine: Vina, lig_str: str, exhaustiveness: int = 4) -> tuple[float, str]:
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    old_stdout, old_stderr = os.dup(1), os.dup(2)
-    try:
-        os.dup2(devnull, 1)
-        os.dup2(devnull, 2)
-        engine.set_ligand_from_string(lig_str)
-        engine.dock(exhaustiveness=exhaustiveness, n_poses=1)
-        aff = float(engine.energies(n_poses=1)[0][0])
-        pose = engine.poses(n_poses=1)
-        return aff, pose
-    finally:
-        os.dup2(old_stdout, 1)
-        os.dup2(old_stderr, 2)
-        os.close(old_stdout)
-        os.close(old_stderr)
-        os.close(devnull)
+def _dock_one_gpu(receptor_path: str, lig_pdbqt: str) -> tuple[float | None, str]:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        lig_in = tmp / "lig.pdbqt"
+        lig_out = tmp / "lig_out.pdbqt"
+        lig_in.write_text(lig_pdbqt)
+
+        cmd = [
+            VINA_GPU_BIN,
+            "--receptor", receptor_path,
+            "--ligand", str(lig_in),
+            "--out", str(lig_out),
+            "--center_x", str(CENTER[0]),
+            "--center_y", str(CENTER[1]),
+            "--center_z", str(CENTER[2]),
+            "--size_x", str(BOX_SIZE[0]),
+            "--size_y", str(BOX_SIZE[1]),
+            "--size_z", str(BOX_SIZE[2]),
+            "--thread", "1024",
+            "--search_depth", "16",
+            "--opencl_binary_path", str(VINA_GPU_DIR),
+        ]
+        subprocess.run(cmd, cwd=str(VINA_GPU_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        pose_text = lig_out.read_text()
+        m = re.search(r"REMARK VINA RESULT:\s+(-?\d+\.\d+)", pose_text)
+        aff = float(m.group(1)) if m else None
+        return aff, pose_text
 
 
-TARGET_ATOMS = _load_target_atoms(MUTANT_RECEPTOR, resname="ASP", resseq="12")
-V_MUT = _init_vina(MUTANT_RECEPTOR)
-V_WT = _init_vina(WT_RECEPTOR)
+TARGET_ATOMS = _load_target_atoms(MUTANT_RECEPTOR, TARGET_RESNAME, TARGET_RESSEQ)
+w_cfg = RAW_CFG.get("rl_loop", {}).get("weights", {})
+s_cfg = RAW_CFG.get("strain", {})
+sel_cfg = RAW_CFG.get("selectivity", {})
+cov_cfg = RAW_CFG.get("covalency", {})
+thr_cfg = RAW_CFG.get("thresholds", {})
 
 SCORER = UniversalRlScorer(
     tier0_cfg=load_config_from_yaml(CONFIG_PATH),
     sel_cfg=SelectivityConfig(
         mutant_receptor=MUTANT_RECEPTOR,
         wt_receptor=WT_RECEPTOR,
-        max_mutant_affinity=-8.5,
-        min_delta_kcal_mol=1.5,
+        max_mutant_affinity=float(thr_cfg.get("max_binding_affinity", -8.5)),
+        min_delta_kcal_mol=float(sel_cfg.get("min_delta_kcal_mol", 1.5)),
     ),
-    cov_cfg=CovalentGeometryConfig(max_reactive_distance_a=3.5, required=True),
-    log_path=REPO_ROOT / "runs/run2_universal/rl_feedback.jsonl",
+    cov_cfg=CovalentGeometryConfig(
+        max_reactive_distance_a=float(cov_cfg.get("max_reactive_distance_a", 3.5)),
+        required=bool(cov_cfg.get("required", True)),
+    ),
+    strain_cfg=StrainConfig(
+        max_strain_kcal_mol=float(s_cfg.get("max_strain_kcal_mol", 5.0)),
+        zero_reward_kcal_mol=float(s_cfg.get("zero_reward_kcal_mol", 15.0)),
+        required=bool(s_cfg.get("required", False)),
+    ),
+    weights=RlRewardWeights(
+        tier0=float(w_cfg.get("tier0", 0.20)),
+        selectivity=float(w_cfg.get("selectivity", 0.50)),
+        covalent_geometry=float(w_cfg.get("covalent_geometry", 0.20)),
+        strain=float(w_cfg.get("strain", 0.10)),
+    ),
+    log_path=REPO_ROOT / RAW_CFG["rl_loop"]["feedback_log"],
 )
 
 
@@ -138,32 +238,40 @@ def evaluate_mol(smi: str) -> float:
         if not smi:
             return 0.0
 
-        # Fast Tier 0 gate first — skip expensive docking if invalid / no warhead
         t0 = SCORER.tier0.score_one(smi, update_seen=False)
         if not t0.passed:
+            res = SCORER.score_candidate(smi, pocket_id=POCKET_ID, update_seen=False, log_result=True)
+            return float(res["total_reward"])
+
+        mol_check = Chem.MolFromSmiles(smi)
+        extra_alerts = _find_extra_liabilities(mol_check) if mol_check else []
+        if extra_alerts:
             res = SCORER.score_candidate(
                 smi,
-                mutant_affinity=None,
-                wt_affinity=None,
-                reactive_dist_a=None,
+                extra_liability_alerts=extra_alerts,
+                pocket_id=POCKET_ID,
                 update_seen=False,
                 log_result=True,
             )
             return float(res["total_reward"])
 
-        lig_str = _prepare_ligand_pdbqt(smi)
-        if lig_str is None:
+        prepped = _prepare_ligand_pdbqt(smi)
+        if prepped is None:
             return 0.0
+        mol, mol_h, e_relaxed, lig_str = prepped
 
-        mut_aff, mut_pose = _dock_one(V_MUT, lig_str, exhaustiveness=4)
-        wt_aff, _ = _dock_one(V_WT, lig_str, exhaustiveness=4)
-        dist = _min_polar_dist(mut_pose, TARGET_ATOMS)
+        mut_aff, mut_pose = _dock_one_gpu(MUTANT_RECEPTOR, lig_str)
+        wt_aff, _ = _dock_one_gpu(WT_RECEPTOR, lig_str)
+        dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS)
+        strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
 
         res = SCORER.score_candidate(
             smi,
             mutant_affinity=mut_aff,
             wt_affinity=wt_aff,
             reactive_dist_a=dist,
+            strain_kcal_mol=strain,
+            pocket_id=POCKET_ID,
             update_seen=True,
             log_result=True,
         )
