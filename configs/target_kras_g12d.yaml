@@ -5,22 +5,36 @@ target:
   mutant_receptor_pdbqt: "receptors/7RT1_fixed_receptor.pdbqt"
   wildtype_pdb: "receptors/7RT1_wt_gly12.pdb"
   wildtype_receptor_pdbqt: "receptors/7RT1_wt_gly12.pdbqt"
+  # Optional active/effector-bound receptor for inactive-vs-active state selectivity
+  active_state_receptor_pdbqt: null
   pockets:
     - id: "switch_ii_asp12"
       mode: "primary_covalent"
       target_resname: "ASP"
       target_resseq: "12"
+      center: [-1.810, -1.541, -25.541]
+      box_size: [18.0, 18.0, 18.0]
+      deactivation_anchors:
+        - { resname: "ASP", resseq: "12", max_dist_a: 3.5 }
+        - { resname: "GLU", resseq: "62", max_dist_a: 4.5 }
+        - { resname: "GLU", resseq: "63", max_dist_a: 4.5 }
+        - { resname: "GLN", resseq: "99", max_dist_a: 4.5 }
       notes: "Run 1 baseline pocket (PDB: 7RT1)"
     - id: "allosteric_alt_1"
       mode: "open_exploration"
       target_resname: null
       target_resseq: null
+      center: null
+      box_size: [18.0, 18.0, 18.0]
+      deactivation_anchors: []
       notes: "Beyond Asp12 Switch-II pocket"
 
 covalency:
   required: true
   max_reactive_alerts: 1
   max_reactive_distance_a: 3.5
+  angle_min_deg: 90.0
+  angle_max_deg: 125.0
   allowed_warheads:
     acrylamide: "[#6]=[#6]C(=O)N"
     chloroacetamide: "ClCC(=O)N"
@@ -32,10 +46,17 @@ covalency:
 liability_extra_smarts:
   rhodanine: "[#6]1(=O)[#6]S[#6](=S)N1"
 
+uniqueness:
+  enabled: true
+  soft_sim_threshold: 0.60
+  hard_sim_threshold: 0.85
+  hard_clone_multiplier: 0.10
+
 selectivity:
   enforce_wt_margin: true
   min_delta_kcal_mol: 1.5
   reward_scale_kcal: 3.0
+  latch_ramp: true
 
 strain:
   required: false
@@ -45,16 +66,21 @@ strain:
 thresholds:
   max_binding_affinity: -8.5
   min_qed: 0.50
+  sa_score_max: 5.0
+  enable_pains: true
+  enable_brenk: true
   require_valid_kekulization: true
 
 rl_loop:
   generator: "reinvent4_synth_aware"
   log_failures: true
   feedback_log: "runs/run2_universal/rl_feedback.jsonl"
+  save_poses: true
+  poses_dir: "runs/run2_universal/poses"
   fast_benchmarks_in_loop: true
   diversity_penalty: true
   weights:
     tier0: 0.20
-    selectivity: 0.50
-    covalent_geometry: 0.20
+    selectivity: 0.45
+    covalent_geometry: 0.25
     strain: 0.10
