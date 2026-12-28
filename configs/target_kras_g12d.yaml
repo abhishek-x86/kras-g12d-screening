@@ -6,7 +6,7 @@ target:
   wildtype_pdb: "receptors/7RT1_wt_gly12.pdb"
   wildtype_receptor_pdbqt: "receptors/7RT1_wt_gly12.pdbqt"
   # Optional active/effector-bound receptor for inactive-vs-active state selectivity
-  active_state_receptor_pdbqt: null
+  active_state_receptor_pdbqt: "receptors/6GOF_active_aligned.pdbqt"
   pockets:
     - id: "switch_ii_asp12"
       mode: "primary_covalent"
@@ -63,6 +63,11 @@ strain:
   max_strain_kcal_mol: 5.0
   zero_reward_kcal_mol: 15.0
 
+state_trap:
+  required: false
+  min_state_delta_kcal_mol: 0.5
+  max_state_delta_kcal_mol: 2.5
+
 thresholds:
   max_binding_affinity: -8.5
   min_qed: 0.50
@@ -80,7 +85,8 @@ rl_loop:
   fast_benchmarks_in_loop: true
   diversity_penalty: true
   weights:
-    tier0: 0.20
-    selectivity: 0.45
-    covalent_geometry: 0.25
-    strain: 0.10
+    tier0: 0.12
+    selectivity: 0.35
+    state_trap: 0.18
+    covalent_geometry: 0.20
+    pose_quality: 0.15

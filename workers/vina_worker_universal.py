@@ -19,7 +19,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.rl_scoring import (
     CovalentGeometryConfig,
+    PoseAwarenessConfig,
     RlRewardWeights,
+    StateTrapConfig,
     StrainConfig,
     UniversalRlScorer,
 )
@@ -31,6 +33,9 @@ RAW_CFG = yaml.safe_load(CONFIG_PATH.read_text())
 
 MUTANT_RECEPTOR = str(REPO_ROOT / RAW_CFG["target"]["mutant_receptor_pdbqt"])
 WT_RECEPTOR = str(REPO_ROOT / RAW_CFG["target"]["wildtype_receptor_pdbqt"])
+GTP_REL = RAW_CFG["target"].get("active_state_receptor_pdbqt") or RAW_CFG["target"].get("gtp_active_receptor_pdbqt")
+GTP_ACTIVE_RECEPTOR = str(REPO_ROOT / GTP_REL) if GTP_REL else None
+
 VINA_GPU_DIR = Path(os.environ.get("VINA_GPU_DIR", "/kaggle/working/Vina-GPU-2.1/AutoDock-Vina-GPU-2.1"))
 VINA_GPU_BIN = str(VINA_GPU_DIR / "AutoDock-Vina-GPU-2-1")
 
@@ -78,6 +83,54 @@ def _pose_to_rdkit_mol(pdbqt_pose: str) -> Chem.Mol | None:
     except Exception:
         pass
     return None
+
+
+def _split_pdbqt_models(pose_text: str, max_models: int = 3) -> list[str]:
+    models = re.findall(r"(MODEL\s+\d+.*?ENDMDL)", pose_text, flags=re.DOTALL)
+    return models[:max_models] if models else ([pose_text] if pose_text.strip() else [])
+
+
+def _extract_heavy_coords(model_text: str) -> np.ndarray | None:
+    coords = []
+    for line in model_text.splitlines():
+        if line.startswith(("ATOM", "HETATM")) and len(line) >= 54:
+            atom_type = line[77:].strip() if len(line) > 77 else ""
+            if atom_type in {"H", "HD"}:
+                continue
+            coords.append([float(line[30:38]), float(line[38:46]), float(line[46:54])])
+    return np.array(coords) if coords else None
+
+
+def _pose_rmsd_spread(pose_text: str, max_models: int = 3) -> float | None:
+    models = _split_pdbqt_models(pose_text, max_models=max_models)
+    if len(models) < 2:
+        return None
+    ref = _extract_heavy_coords(models[0])
+    if ref is None:
+        return None
+    rmsds = []
+    for m in models[1:]:
+        xyz = _extract_heavy_coords(m)
+        if xyz is not None and xyz.shape == ref.shape:
+            rmsds.append(float(np.sqrt(np.mean(np.sum((xyz - ref) ** 2, axis=1)))))
+    return round(float(np.mean(rmsds)), 4) if rmsds else None
+
+
+def _pose_ifp_score(pose_text: str, target_atoms: list[np.ndarray], contact_cutoff_a: float = 4.5) -> float | None:
+    if not target_atoms:
+        return None
+    models = _split_pdbqt_models(pose_text, max_models=1)
+    if not models:
+        return None
+    lig_xyz = _extract_heavy_coords(models[0])
+    if lig_xyz is None:
+        return None
+    hits = 0
+    for tgt in target_atoms:
+        dists = np.linalg.norm(lig_xyz - tgt, axis=1)
+        if float(np.min(dists)) <= contact_cutoff_a:
+            hits += 1
+    return round(hits / len(target_atoms), 4)
 
 
 def _warhead_min_dist(mol: Chem.Mol, pdbqt_pose: str, target_atoms: list[np.ndarray]) -> float | None:
@@ -204,6 +257,7 @@ s_cfg = RAW_CFG.get("strain", {})
 sel_cfg = RAW_CFG.get("selectivity", {})
 cov_cfg = RAW_CFG.get("covalency", {})
 thr_cfg = RAW_CFG.get("thresholds", {})
+st_cfg = RAW_CFG.get("state_trap", {})
 
 SCORER = UniversalRlScorer(
     tier0_cfg=load_config_from_yaml(CONFIG_PATH),
@@ -212,6 +266,11 @@ SCORER = UniversalRlScorer(
         wt_receptor=WT_RECEPTOR,
         max_mutant_affinity=float(thr_cfg.get("max_binding_affinity", -8.5)),
         min_delta_kcal_mol=float(sel_cfg.get("min_delta_kcal_mol", 1.5)),
+    ),
+    state_cfg=StateTrapConfig(
+        min_state_delta_kcal_mol=float(st_cfg.get("min_state_delta_kcal_mol", 0.5)),
+        max_state_delta_kcal_mol=float(st_cfg.get("max_state_delta_kcal_mol", 2.5)),
+        required=bool(st_cfg.get("required", False)),
     ),
     cov_cfg=CovalentGeometryConfig(
         max_reactive_distance_a=float(cov_cfg.get("max_reactive_distance_a", 3.5)),
@@ -222,11 +281,13 @@ SCORER = UniversalRlScorer(
         zero_reward_kcal_mol=float(s_cfg.get("zero_reward_kcal_mol", 15.0)),
         required=bool(s_cfg.get("required", False)),
     ),
+    pose_cfg=PoseAwarenessConfig(),
     weights=RlRewardWeights(
-        tier0=float(w_cfg.get("tier0", 0.20)),
-        selectivity=float(w_cfg.get("selectivity", 0.50)),
+        tier0=float(w_cfg.get("tier0", 0.12)),
+        selectivity=float(w_cfg.get("selectivity", 0.35)),
+        state_trap=float(w_cfg.get("state_trap", 0.18)),
         covalent_geometry=float(w_cfg.get("covalent_geometry", 0.20)),
-        strain=float(w_cfg.get("strain", 0.10)),
+        pose_quality=float(w_cfg.get("pose_quality", w_cfg.get("strain", 0.15))),
     ),
     log_path=REPO_ROOT / RAW_CFG["rl_loop"]["feedback_log"],
 )
@@ -262,8 +323,12 @@ def evaluate_mol(smi: str) -> float:
 
         mut_aff, mut_pose = _dock_one_gpu(MUTANT_RECEPTOR, lig_str)
         wt_aff, _ = _dock_one_gpu(WT_RECEPTOR, lig_str)
+        gtp_aff = _dock_one_gpu(GTP_ACTIVE_RECEPTOR, lig_str)[0] if GTP_ACTIVE_RECEPTOR else None
+
         dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS)
         strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
+        ifp_score = _pose_ifp_score(mut_pose, TARGET_ATOMS)
+        pose_rmsd = _pose_rmsd_spread(mut_pose)
 
         res = SCORER.score_candidate(
             smi,
@@ -274,6 +339,9 @@ def evaluate_mol(smi: str) -> float:
             pocket_id=POCKET_ID,
             update_seen=True,
             log_result=True,
+            gtp_active_affinity=gtp_aff,
+            ifp_score=ifp_score,
+            pose_rmsd_spread_a=pose_rmsd,
         )
         return float(res["total_reward"])
     except Exception:
