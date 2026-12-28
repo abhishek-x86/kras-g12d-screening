@@ -45,6 +45,12 @@ covalency:
 
 liability_extra_smarts:
   rhodanine: "[#6]1(=O)[#6]S[#6](=S)N1"
+  nitroaromatic: "[$(c[N+](=O)[O-]),$(cN(=O)=O)]"
+  para_quinone: "[#6]1(=O)[#6]=[#6][#6](=O)[#6]=[#6]1"
+  ortho_quinone: "[#6]1(=O)[#6](=O)[#6]=[#6][#6]=[#6]1"
+  hydrazine: "[NX3][NX3]"
+  polyenone: "[#6]=[#6]C(=O)[#6]=[#6]"
+  aniline_primary: "c[NH2]"
 
 uniqueness:
   enabled: true
