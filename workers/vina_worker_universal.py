@@ -43,9 +43,12 @@ ACTIVE_POCKET = RAW_CFG["target"]["pockets"][0]
 POCKET_ID = ACTIVE_POCKET["id"]
 TARGET_RESNAME = ACTIVE_POCKET.get("target_resname")
 TARGET_RESSEQ = str(ACTIVE_POCKET["target_resseq"]) if ACTIVE_POCKET.get("target_resseq") is not None else None
+DEACTIVATION_ANCHORS = ACTIVE_POCKET.get("deactivation_anchors", [])
 
 CENTER = [-1.810, -1.541, -25.541]
 BOX_SIZE = [18.0, 18.0, 18.0]
+
+BACKBONE_ATOMS = {"N", "CA", "C", "O"}
 
 WARHEAD_PATTERNS = {
     name: Chem.MolFromSmarts(smarts)
@@ -67,6 +70,50 @@ def _load_target_atoms(pdbqt_path: str, resname: str | None, resseq: str | None)
                 if line[12:16].strip() in {"OD1", "OD2", "SG", "NZ"}:
                     coords.append(np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])]))
     return coords
+
+
+def _load_deactivation_anchors(pdbqt_path: str, anchors_cfg: list[dict]) -> list[dict]:
+    """Load all heavy & backbone coordinates for each deactivation anchor from YAML."""
+    loaded = []
+    if not anchors_cfg:
+        return loaded
+
+    wanted = {
+        (str(a["resname"]).strip(), str(a["resseq"]).strip()): float(a.get("max_dist_a", 4.5))
+        for a in anchors_cfg
+    }
+    buckets: dict[tuple[str, str], dict[str, list[np.ndarray]]] = {
+        k: {"heavy": [], "backbone": []} for k in wanted
+    }
+
+    with open(pdbqt_path) as f:
+        for line in f:
+            if not line.startswith("ATOM") or len(line) < 54:
+                continue
+            key = (line[17:20].strip(), line[22:26].strip())
+            if key not in buckets:
+                continue
+            atom_type = line[77:].strip() if len(line) > 77 else ""
+            if atom_type in {"H", "HD"}:
+                continue
+            xyz = np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])])
+            buckets[key]["heavy"].append(xyz)
+            if line[12:16].strip() in BACKBONE_ATOMS:
+                buckets[key]["backbone"].append(xyz)
+
+    for (resname, resseq), max_dist in wanted.items():
+        if buckets[(resname, resseq)]["heavy"]:
+            loaded.append({
+                "id": f"{resname}{resseq}",
+                "max_dist_a": max_dist,
+                "heavy": np.array(buckets[(resname, resseq)]["heavy"]),
+                "backbone": (
+                    np.array(buckets[(resname, resseq)]["backbone"])
+                    if buckets[(resname, resseq)]["backbone"]
+                    else None
+                ),
+            })
+    return loaded
 
 
 def _find_extra_liabilities(mol: Chem.Mol) -> list[str]:
@@ -116,8 +163,14 @@ def _pose_rmsd_spread(pose_text: str, max_models: int = 3) -> float | None:
     return round(float(np.mean(rmsds)), 4) if rmsds else None
 
 
-def _pose_ifp_score(pose_text: str, target_atoms: list[np.ndarray], contact_cutoff_a: float = 4.5) -> float | None:
-    if not target_atoms:
+def _pose_ifp_score(pose_text: str, anchors: list[dict], backbone_cutoff_a: float = 4.5) -> float | None:
+    """
+    Multi-anchor IFP + mutation-resilience score (0.0 to 1.0):
+      - 60% anchor coverage: fraction of deactivation anchors (ASP12, GLU62, GLU63, GLN99) contacted
+      - 25% backbone engagement: favors contacts with mutation-resistant N/CA/C/O backbone atoms
+      - 15% non-single-point penalty: scales down poses that rely on only 1 anchor
+    """
+    if not anchors:
         return None
     models = _split_pdbqt_models(pose_text, max_models=1)
     if not models:
@@ -125,12 +178,24 @@ def _pose_ifp_score(pose_text: str, target_atoms: list[np.ndarray], contact_cuto
     lig_xyz = _extract_heavy_coords(models[0])
     if lig_xyz is None:
         return None
-    hits = 0
-    for tgt in target_atoms:
-        dists = np.linalg.norm(lig_xyz - tgt, axis=1)
-        if float(np.min(dists)) <= contact_cutoff_a:
-            hits += 1
-    return round(hits / len(target_atoms), 4)
+
+    anchor_hits = 0
+    backbone_hits = 0
+    for anc in anchors:
+        dists = np.linalg.norm(lig_xyz[:, None, :] - anc["heavy"][None, :, :], axis=2)
+        if float(np.min(dists)) <= anc["max_dist_a"]:
+            anchor_hits += 1
+        if anc["backbone"] is not None:
+            bb_dists = np.linalg.norm(lig_xyz[:, None, :] - anc["backbone"][None, :, :], axis=2)
+            if float(np.min(bb_dists)) <= backbone_cutoff_a:
+                backbone_hits += 1
+
+    n_anc = len(anchors)
+    coverage = anchor_hits / n_anc
+    bb_frac = backbone_hits / n_anc
+    resilience = 1.0 if anchor_hits >= 3 else (0.7 if anchor_hits == 2 else (0.25 if anchor_hits == 1 else 0.0))
+
+    return round(0.60 * coverage + 0.25 * bb_frac + 0.15 * resilience, 4)
 
 
 def _warhead_min_dist(mol: Chem.Mol, pdbqt_pose: str, target_atoms: list[np.ndarray]) -> float | None:
@@ -252,6 +317,8 @@ def _dock_one_gpu(receptor_path: str, lig_pdbqt: str) -> tuple[float | None, str
 
 
 TARGET_ATOMS = _load_target_atoms(MUTANT_RECEPTOR, TARGET_RESNAME, TARGET_RESSEQ)
+LOADED_ANCHORS = _load_deactivation_anchors(MUTANT_RECEPTOR, DEACTIVATION_ANCHORS)
+
 w_cfg = RAW_CFG.get("rl_loop", {}).get("weights", {})
 s_cfg = RAW_CFG.get("strain", {})
 sel_cfg = RAW_CFG.get("selectivity", {})
@@ -327,7 +394,7 @@ def evaluate_mol(smi: str) -> float:
 
         dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS)
         strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
-        ifp_score = _pose_ifp_score(mut_pose, TARGET_ATOMS)
+        ifp_score = _pose_ifp_score(mut_pose, LOADED_ANCHORS)
         pose_rmsd = _pose_rmsd_spread(mut_pose)
 
         res = SCORER.score_candidate(
