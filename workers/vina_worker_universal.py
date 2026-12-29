@@ -4,7 +4,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Queue
 
 import numpy as np
 import yaml
@@ -38,6 +40,11 @@ GTP_ACTIVE_RECEPTOR = str(REPO_ROOT / GTP_REL) if GTP_REL else None
 
 VINA_GPU_DIR = Path(os.environ.get("VINA_GPU_DIR", "/kaggle/working/Vina-GPU-2.1/AutoDock-Vina-GPU-2.1"))
 VINA_GPU_BIN = str(VINA_GPU_DIR / "AutoDock-Vina-GPU-2-1")
+
+# Comma-separated GPU IDs to use in parallel (e.g. "0,1" on Kaggle T4 x2, or "0" on single GPU)
+GPU_IDS = [g.strip() for g in os.environ.get("VINA_GPU_DEVICES", "0,1").split(",") if g.strip()]
+if not GPU_IDS:
+    GPU_IDS = ["0"]
 
 ACTIVE_POCKET = RAW_CFG["target"]["pockets"][0]
 POCKET_ID = ACTIVE_POCKET["id"]
@@ -287,7 +294,7 @@ def _prepare_ligand_pdbqt(smi: str) -> tuple[Chem.Mol, Chem.Mol, float | None, s
     return mol, mol_h, e_relaxed, pdbqt_str
 
 
-def _dock_one_gpu(receptor_path: str, lig_pdbqt: str) -> tuple[float | None, str]:
+def _dock_one_gpu(receptor_path: str, lig_pdbqt: str, gpu_id: str) -> tuple[float | None, str]:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         lig_in = tmp / "lig.pdbqt"
@@ -309,11 +316,54 @@ def _dock_one_gpu(receptor_path: str, lig_pdbqt: str) -> tuple[float | None, str
             "--search_depth", "16",
             "--opencl_binary_path", str(VINA_GPU_DIR),
         ]
-        subprocess.run(cmd, cwd=str(VINA_GPU_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        env = os.environ.copy()
+        env["CUDA_VISIBLE_DEVICES"] = gpu_id
+
+        subprocess.run(
+            cmd,
+            cwd=str(VINA_GPU_DIR),
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
         pose_text = lig_out.read_text()
         m = re.search(r"REMARK VINA RESULT:\s+(-?\d+\.\d+)", pose_text)
         aff = float(m.group(1)) if m else None
         return aff, pose_text
+
+
+def _dock_task(smi: str, is_covalent: bool, gpu_pool: Queue) -> dict | None:
+    """Thread-safe docking task pinned to one GPU from gpu_pool."""
+    gpu_id = gpu_pool.get()
+    try:
+        prepped = _prepare_ligand_pdbqt(smi)
+        if prepped is None:
+            return None
+        mol, mol_h, e_relaxed, lig_str = prepped
+
+        mut_aff, mut_pose = _dock_one_gpu(MUTANT_RECEPTOR, lig_str, gpu_id)
+        wt_aff, _ = _dock_one_gpu(WT_RECEPTOR, lig_str, gpu_id)
+        gtp_aff = _dock_one_gpu(GTP_ACTIVE_RECEPTOR, lig_str, gpu_id)[0] if GTP_ACTIVE_RECEPTOR else None
+
+        dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS) if is_covalent else None
+        strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
+        ifp_score = _pose_ifp_score(mut_pose, LOADED_ANCHORS)
+        pose_rmsd = _pose_rmsd_spread(mut_pose)
+
+        return {
+            "mut_aff": mut_aff,
+            "wt_aff": wt_aff,
+            "gtp_aff": gtp_aff,
+            "dist": dist,
+            "strain": strain,
+            "ifp_score": ifp_score,
+            "pose_rmsd": pose_rmsd,
+        }
+    except Exception:
+        return None
+    finally:
+        gpu_pool.put(gpu_id)
 
 
 TARGET_ATOMS = _load_target_atoms(MUTANT_RECEPTOR, TARGET_RESNAME, TARGET_RESSEQ)
@@ -360,61 +410,88 @@ SCORER = UniversalRlScorer(
 )
 
 
-def evaluate_mol(smi: str) -> float:
-    try:
-        smi = smi.strip()
+def evaluate_batch(smiles_list: list[str]) -> list[float]:
+    n = len(smiles_list)
+    scores = [0.0] * n
+    dock_jobs: list[tuple[int, str, bool]] = []
+
+    # 1. Sequential Tier-0 & liability pre-screen (keeps SCORER state/logs clean)
+    for idx, raw_smi in enumerate(smiles_list):
+        smi = raw_smi.strip()
         if not smi:
-            return 0.0
+            scores[idx] = 0.0
+            continue
 
-        t0 = SCORER.tier0.score_one(smi, update_seen=False)
-        non_warhead_fails = [r for r in t0.reasons if r != "missing_covalent_warhead"]
-        if non_warhead_fails:
-            res = SCORER.score_candidate(smi, pocket_id=POCKET_ID, update_seen=False, log_result=True)
-            return float(res["total_reward"])
+        try:
+            t0 = SCORER.tier0.score_one(smi, update_seen=False)
+            non_warhead_fails = [r for r in t0.reasons if r != "missing_covalent_warhead"]
+            if non_warhead_fails:
+                res = SCORER.score_candidate(smi, pocket_id=POCKET_ID, update_seen=False, log_result=True)
+                scores[idx] = float(res["total_reward"])
+                continue
 
-        mol_check = Chem.MolFromSmiles(smi)
-        extra_alerts = _find_extra_liabilities(mol_check) if mol_check else []
-        if extra_alerts:
+            mol_check = Chem.MolFromSmiles(smi)
+            extra_alerts = _find_extra_liabilities(mol_check) if mol_check else []
+            if extra_alerts:
+                res = SCORER.score_candidate(
+                    smi,
+                    extra_liability_alerts=extra_alerts,
+                    pocket_id=POCKET_ID,
+                    update_seen=False,
+                    log_result=True,
+                )
+                scores[idx] = float(res["total_reward"])
+                continue
+
+            is_covalent = "missing_covalent_warhead" not in t0.reasons
+            dock_jobs.append((idx, smi, is_covalent))
+        except Exception:
+            scores[idx] = 0.0
+
+    if not dock_jobs:
+        return scores
+
+    # 2. Parallel GPU docking across VINA_GPU_DEVICES (default: GPU 0 & GPU 1)
+    gpu_pool: Queue = Queue()
+    for gid in GPU_IDS:
+        gpu_pool.put(gid)
+
+    max_workers = min(len(GPU_IDS), len(dock_jobs))
+    dock_results: dict[int, dict | None] = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(_dock_task, smi, is_cov, gpu_pool): (idx, smi)
+            for idx, smi, is_cov in dock_jobs
+        }
+        for fut in futures:
+            idx, _ = futures[fut]
+            dock_results[idx] = fut.result()
+
+    # 3. Sequential final scoring & JSONL logging in original batch order
+    for idx, smi, _ in dock_jobs:
+        data = dock_results.get(idx)
+        if data is None:
+            scores[idx] = 0.0
+            continue
+        try:
             res = SCORER.score_candidate(
                 smi,
-                extra_liability_alerts=extra_alerts,
+                mutant_affinity=data["mut_aff"],
+                wt_affinity=data["wt_aff"],
+                reactive_dist_a=data["dist"],
+                strain_kcal_mol=data["strain"],
                 pocket_id=POCKET_ID,
-                update_seen=False,
+                update_seen=True,
                 log_result=True,
+                gtp_active_affinity=data["gtp_aff"],
+                ifp_score=data["ifp_score"],
+                pose_rmsd_spread_a=data["pose_rmsd"],
             )
-            return float(res["total_reward"])
+            scores[idx] = float(res["total_reward"])
+        except Exception:
+            scores[idx] = 0.0
 
-        prepped = _prepare_ligand_pdbqt(smi)
-        if prepped is None:
-            return 0.0
-        mol, mol_h, e_relaxed, lig_str = prepped
-
-        mut_aff, mut_pose = _dock_one_gpu(MUTANT_RECEPTOR, lig_str)
-        wt_aff, _ = _dock_one_gpu(WT_RECEPTOR, lig_str)
-        gtp_aff = _dock_one_gpu(GTP_ACTIVE_RECEPTOR, lig_str)[0] if GTP_ACTIVE_RECEPTOR else None
-
-        is_covalent = "missing_covalent_warhead" not in t0.reasons
-        dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS) if is_covalent else None
-        strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
-        ifp_score = _pose_ifp_score(mut_pose, LOADED_ANCHORS)
-        pose_rmsd = _pose_rmsd_spread(mut_pose)
-
-        res = SCORER.score_candidate(
-            smi,
-            mutant_affinity=mut_aff,
-            wt_affinity=wt_aff,
-            reactive_dist_a=dist,
-            strain_kcal_mol=strain,
-            pocket_id=POCKET_ID,
-            update_seen=True,
-            log_result=True,
-            gtp_active_affinity=gtp_aff,
-            ifp_score=ifp_score,
-            pose_rmsd_spread_a=pose_rmsd,
-        )
-        return float(res["total_reward"])
-    except Exception:
-        return 0.0
+    return scores
 
 
 def main() -> None:
@@ -422,7 +499,7 @@ def main() -> None:
     if not raw_input:
         sys.exit(0)
     smiles_list = [line.strip() for line in raw_input.splitlines() if line.strip()]
-    scores = [evaluate_mol(s) for s in smiles_list]
+    scores = evaluate_batch(smiles_list)
     sys.stdout.write(json.dumps({"payload": {"docking_score": scores}}))
 
 
