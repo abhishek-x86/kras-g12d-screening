@@ -367,7 +367,8 @@ def evaluate_mol(smi: str) -> float:
             return 0.0
 
         t0 = SCORER.tier0.score_one(smi, update_seen=False)
-        if not t0.passed:
+        non_warhead_fails = [r for r in t0.reasons if r != "missing_covalent_warhead"]
+        if non_warhead_fails:
             res = SCORER.score_candidate(smi, pocket_id=POCKET_ID, update_seen=False, log_result=True)
             return float(res["total_reward"])
 
@@ -392,7 +393,8 @@ def evaluate_mol(smi: str) -> float:
         wt_aff, _ = _dock_one_gpu(WT_RECEPTOR, lig_str)
         gtp_aff = _dock_one_gpu(GTP_ACTIVE_RECEPTOR, lig_str)[0] if GTP_ACTIVE_RECEPTOR else None
 
-        dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS)
+        is_covalent = "missing_covalent_warhead" not in t0.reasons
+        dist = _warhead_min_dist(mol, mut_pose, TARGET_ATOMS) if is_covalent else None
         strain = _estimate_strain_kcal(mol_h, e_relaxed, mut_pose)
         ifp_score = _pose_ifp_score(mut_pose, LOADED_ANCHORS)
         pose_rmsd = _pose_rmsd_spread(mut_pose)

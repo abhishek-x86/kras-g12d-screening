@@ -231,7 +231,7 @@ class UniversalRlScorer:
         extra_alerts = extra_liability_alerts or []
         extra_reasons = [f"extra_liability:{a}" for a in extra_alerts]
 
-        if t0.canonical_smiles is None or extra_alerts:
+        if t0.canonical_smiles is None or extra_alerts or mutant_affinity is None:
             latch_factor = 0.0
             total_reward = round(t0.reward * 0.05, 4)
         else:
@@ -241,15 +241,22 @@ class UniversalRlScorer:
                 margin = max(0.1, self.sel_cfg.min_delta_kcal_mol)
                 latch_factor = min(1.0, sel.delta_kcal_mol / margin)
 
+            missing_warhead = "missing_covalent_warhead" in t0.reasons
+            effective_cov_reward = 0.0 if missing_warhead else cov_reward
+
             raw_reward = (
                 self.weights.tier0 * t0.reward
                 + self.weights.selectivity * sel.reward
                 + self.weights.state_trap * state_reward
-                + self.weights.covalent_geometry * (cov_reward * latch_factor)
+                + self.weights.covalent_geometry * (effective_cov_reward * latch_factor)
                 + self.weights.pose_quality * pose_reward
             )
             if sel.delta_kcal_mol is not None and sel.delta_kcal_mol <= 0.0:
                 raw_reward *= 0.25
+
+            # Keep covalent clearly preferred while allowing sparing strong non-covalent binders
+            if missing_warhead:
+                raw_reward *= 0.45
 
             total_reward = round(raw_reward * uniq_mult, 4)
 
